@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown → HTML Converter</title>
+
+  <!-- marked.js for Markdown parsing -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+  <!-- highlight.js for code syntax highlighting -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <!-- DOMPurify to sanitize HTML output -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #f6f8fa;
+      --surface:   #ffffff;
+      --border:    #d0d7de;
+      --accent:    #0969da;
+      --accent-h:  #0550ae;
+      --text:      #1f2328;
+      --muted:     #57606a;
+      --success:   #1a7f37;
+      --radius:    8px;
+      --header-h:  56px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ───────────────────────────────────────────────── */
+    header {
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      flex-shrink: 0;
+      gap: 12px;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+
+    .logo svg { color: var(--accent); }
+
+    .btn-group { display: flex; gap: 8px; }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--radius);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    button:hover { background: var(--bg); }
+
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    button.primary:hover { background: var(--accent-h); border-color: var(--accent-h); }
+
+    button.success {
+      background: var(--success);
+      color: #fff;
+      border-color: var(--success);
+    }
+
+    /* ── Main split pane ──────────────────────────────────────── */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      overflow: hidden;
+    }
+
+    /* ── Pane shared ──────────────────────────────────────────── */
+    .pane {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .pane + .pane { border-left: 1px solid var(--border); }
+
+    .pane-label {
+      padding: 8px 16px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--muted);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ── Editor ───────────────────────────────────────────────── */
+    #editor {
+      flex: 1;
+      width: 100%;
+      padding: 20px;
+      font-family: "SF Mono", "Fira Mono", "Consolas", monospace;
+      font-size: 0.9rem;
+      line-height: 1.7;
+      border: none;
+      outline: none;
+      resize: none;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    /* ── Preview ──────────────────────────────────────────────── */
+    #preview {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 28px;
+      background: var(--surface);
+    }
+
+    /* GitHub-style prose for the preview */
+    #preview h1,#preview h2,#preview h3,
+    #preview h4,#preview h5,#preview h6 {
+      margin: 1.2em 0 .5em;
+      line-height: 1.35;
+      font-weight: 700;
+    }
+    #preview h1 { font-size: 2em; border-bottom: 1px solid var(--border); padding-bottom: .3em; }
+    #preview h2 { font-size: 1.5em; border-bottom: 1px solid var(--border); padding-bottom: .25em; }
+    #preview h3 { font-size: 1.25em; }
+    #preview p  { margin: .8em 0; line-height: 1.75; }
+    #preview ul,#preview ol { padding-left: 1.8em; margin: .6em 0; }
+    #preview li { margin: .25em 0; line-height: 1.7; }
+    #preview li ul,#preview li ol { margin: .25em 0; }
+    #preview blockquote {
+      margin: 1em 0;
+      padding: .5em 1em;
+      border-left: 4px solid var(--border);
+      color: var(--muted);
+      background: var(--bg);
+      border-radius: 0 var(--radius) var(--radius) 0;
+    }
+    #preview code {
+      font-family: "SF Mono","Fira Mono","Consolas",monospace;
+      font-size: .875em;
+      background: #eaf0fb;
+      padding: .15em .4em;
+      border-radius: 4px;
+    }
+    #preview pre {
+      margin: 1em 0;
+      border-radius: var(--radius);
+      overflow-x: auto;
+      background: #f6f8fa;
+      border: 1px solid var(--border);
+    }
+    #preview pre code {
+      background: none;
+      padding: 16px;
+      display: block;
+      line-height: 1.6;
+      font-size: .875rem;
+    }
+    #preview a { color: var(--accent); text-decoration: none; }
+    #preview a:hover { text-decoration: underline; }
+    #preview table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 1em 0;
+      font-size: .9em;
+    }
+    #preview th,#preview td {
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      text-align: left;
+    }
+    #preview th { background: var(--bg); font-weight: 600; }
+    #preview tr:nth-child(even) td { background: #f8fafc; }
+    #preview hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 1.5em 0;
+    }
+    #preview img { max-width: 100%; border-radius: var(--radius); }
+
+    /* Scrollbar */
+    #preview::-webkit-scrollbar { width: 6px; }
+    #preview::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── HTML output modal ─────────────────────────────────────── */
+    dialog {
+      border: none;
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.25);
+      padding: 0;
+      max-width: 780px;
+      width: calc(100vw - 40px);
+      max-height: 80vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    dialog::backdrop { background: rgba(0,0,0,.45); }
+
+    .dialog-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .dialog-header h2 { font-size: 1rem; font-weight: 700; }
+    .dialog-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      flex-shrink: 0;
+    }
+
+    #html-output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      font-family: "SF Mono","Fira Mono","Consolas",monospace;
+      font-size: .82rem;
+      line-height: 1.65;
+      white-space: pre;
+      tab-size: 2;
+      background: #f6f8fa;
+      color: var(--text);
+      border: none;
+      outline: none;
+      resize: none;
+      width: 100%;
+    }
+
+    /* ── Responsive ───────────────────────────────────────────── */
+    @media (max-width: 640px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .pane + .pane { border-left: none; border-top: 1px solid var(--border); }
+      .btn-group { gap: 4px; }
+      button { padding: 6px 10px; font-size: .78rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────── -->
+<header>
+  <div class="logo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="9" y1="13" x2="15" y2="13"/>
+      <line x1="9" y1="17" x2="12" y2="17"/>
+    </svg>
+    Markdown → HTML
+  </div>
+
+  <div class="btn-group">
+    <button onclick="loadSample()" title="Load a sample document">
+      <!-- document icon -->
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+      </svg>
+      Sample
+    </button>
+    <button onclick="clearEditor()" title="Clear editor">
+      <!-- trash icon -->
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/>
+        <path d="M10 11v6"/><path d="M14 11v6"/>
+        <path d="M9 6V4h6v2"/>
+      </svg>
+      Clear
+    </button>
+    <button onclick="showHtmlOutput()" title="View generated HTML">
+      <!-- code icon -->
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>
+      </svg>
+      View HTML
+    </button>
+    <button class="primary" onclick="downloadHtml()" title="Download as HTML file">
+      <!-- download icon -->
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Download HTML
+    </button>
+  </div>
+</header>
+
+<!-- ── Main ────────────────────────────────────────────────────── -->
+<main>
+  <!-- Editor pane -->
+  <div class="pane">
+    <div class="pane-label">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+      </svg>
+      Markdown Input
+    </div>
+    <textarea id="editor" placeholder="Type or paste your Markdown here…" spellcheck="false"></textarea>
+  </div>
+
+  <!-- Preview pane -->
+  <div class="pane">
+    <div class="pane-label">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+        <circle cx="12" cy="12" r="3"/>
+      </svg>
+      Live Preview
+    </div>
+    <div id="preview"></div>
+  </div>
+</main>
+
+<!-- ── HTML output dialog ───────────────────────────────────────── -->
+<dialog id="html-dialog" aria-labelledby="dialog-title">
+  <div class="dialog-header">
+    <h2 id="dialog-title">Generated HTML</h2>
+    <button onclick="document.getElementById('html-dialog').close()" title="Close">✕</button>
+  </div>
+  <textarea id="html-output" readonly></textarea>
+  <div class="dialog-footer">
+    <button id="copy-btn" onclick="copyHtml()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </svg>
+      Copy HTML
+    </button>
+    <button class="primary" onclick="downloadHtml()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="7 10 12 15 17 10"/>
+        <line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Download HTML
+    </button>
+  </div>
+</dialog>
+
+<!-- ── Script ───────────────────────────────────────────────────── -->
+<script>
+  /* ── Configure marked ─────────────────────────────────────────── */
+  marked.setOptions({
+    breaks: true,        // GitHub-style line breaks
+    gfm:    true,        // GitHub Flavored Markdown
+  });
+
+  // Syntax-highlight fenced code blocks via highlight.js
+  marked.use({
+    renderer: (() => {
+      const r = new marked.Renderer();
+      r.code = ({ text, lang }) => {
+        const language = hljs.getLanguage(lang) ? lang : 'plaintext';
+        const highlighted = hljs.highlight(text, { language }).value;
+        return `<pre><code class="hljs language-${language}">${highlighted}</code></pre>`;
+      };
+      return r;
+    })()
+  });
+
+  /* ── Real-time preview ────────────────────────────────────────── */
+  const editor  = document.getElementById('editor');
+  const preview = document.getElementById('preview');
+
+  function render() {
+    const raw  = editor.value;
+    const html = DOMPurify.sanitize(marked.parse(raw));
+    preview.innerHTML = html;
+  }
+
+  editor.addEventListener('input', render);
+
+  /* ── Helpers ──────────────────────────────────────────────────── */
+  function getFullHtml() {
+    const bodyHtml = DOMPurify.sanitize(marked.parse(editor.value));
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Document</title>
+  <style>
+    body {
+      max-width: 860px;
+      margin: 40px auto;
+      padding: 0 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.7;
+      color: #1f2328;
+    }
+    h1,h2 { border-bottom: 1px solid #d0d7de; padding-bottom: .3em; }
+    pre {
+      background: #f6f8fa;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+    code {
+      font-family: "SF Mono","Fira Mono","Consolas",monospace;
+      font-size: .875em;
+      background: #eaf0fb;
+      padding: .15em .4em;
+      border-radius: 4px;
+    }
+    pre code { background: none; padding: 0; }
+    blockquote {
+      border-left: 4px solid #d0d7de;
+      padding: .5em 1em;
+      color: #57606a;
+      margin: 1em 0;
+    }
+    table { border-collapse: collapse; width: 100%; }
+    th,td { border: 1px solid #d0d7de; padding: 8px 12px; }
+    th { background: #f6f8fa; }
+    a { color: #0969da; }
+    img { max-width: 100%; }
+  </style>
+</head>
+<body>
+${bodyHtml}
+</body>
+</html>`;
+  }
+
+  function showHtmlOutput() {
+    document.getElementById('html-output').value = getFullHtml();
+    document.getElementById('html-dialog').showModal();
+  }
+
+  async function copyHtml() {
+    try {
+      await navigator.clipboard.writeText(getFullHtml());
+      const btn = document.getElementById('copy-btn');
+      btn.classList.add('success');
+      btn.textContent = '✓ Copied!';
+      setTimeout(() => {
+        btn.classList.remove('success');
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+        </svg> Copy HTML`;
+      }, 2000);
+    } catch {
+      alert('Copy failed — please select and copy the text manually.');
+    }
+  }
+
+  function downloadHtml() {
+    const blob = new Blob([getFullHtml()], { type: 'text/html' });
+    const a    = Object.assign(document.createElement('a'), {
+      href:     URL.createObjectURL(blob),
+      download: 'document.html',
+    });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function clearEditor() {
+    editor.value = '';
+    render();
+    editor.focus();
+  }
+
+  /* ── Sample document ──────────────────────────────────────────── */
+  const SAMPLE = `# Hello, Markdown!
+
+Welcome to the **Markdown → HTML** converter. Edit this pane and watch the preview update in real time.
+
+## Features
+
+- ✅ GitHub Flavored Markdown (GFM)
+- ✅ Syntax-highlighted code blocks
+- ✅ Tables, blockquotes, and task lists
+- ✅ Download as a standalone HTML file
+
+## Code Example
+
+\`\`\`python
+def greet(name: str) -> str:
+    return f"Hello, {name}!"
+
+print(greet("World"))
+\`\`\`
+
+## Table
+
+| Language | Paradigm   | Year |
+|----------|------------|------|
+| Python   | Multi      | 1991 |
+| Rust     | Systems    | 2010 |
+| Go       | Concurrent | 2009 |
+
+## Blockquote
+
+> "Programs must be written for people to read, and only incidentally for machines to execute."
+> — Harold Abelson
+
+## Links & Images
+
+Visit [Claude Code](https://claude.ai/code) for AI-assisted development.
+
+---
+*Start editing on the left to see your own content rendered here.*
+`;
+
+  function loadSample() {
+    editor.value = SAMPLE;
+    render();
+  }
+
+  // Boot with sample content
+  loadSample();
+</script>
+</body>
+</html>
